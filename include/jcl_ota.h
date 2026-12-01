@@ -26,25 +26,25 @@ extern "C" {
 #define JCL_OTA_CONFIRM_S 300
 
 typedef struct {
-    bool (*ready)(void);                                 /* transport up (refuse to start otherwise) */
-    void (*request)(size_t off, size_t len);             /* ask the updater for a chunk */
+    bool (*ready)(void);                                           /* transport up (refuse to start otherwise) */
+    void (*request)(size_t off, size_t len);                       /* ask the updater for a chunk */
     void (*progress)(const char *state, int pct, const char *msg); /* pct -1: none */
 } jcl_ota_transport_t;
 
 /* At boot. Starts the rollback timer if this image is waiting for confirmation. */
-void jcl_ota_init(const jcl_ota_transport_t *t);
+void        jcl_ota_init(const jcl_ota_transport_t *t);
 
 /* Register the "ota.start" RPC method (jcl-devrpc). */
-void jcl_ota_register_rpc(void);
+void        jcl_ota_register_rpc(void);
 
 /* Start an update. Returns NULL on success, else a reason. */
 const char *jcl_ota_start(size_t size, const uint8_t sha256[32]);
 
 /* Chunk data (fragment-aware: offset/total within one message, as esp-mqtt gives them). */
-void jcl_ota_on_data(const char *data, size_t len, size_t offset, size_t total);
+void        jcl_ota_on_data(const char *data, size_t len, size_t offset, size_t total);
 
 /* The device is fully up: confirms a new image. */
-void jcl_ota_on_healthy(void);
+void        jcl_ota_on_healthy(void);
 
 /* "idle", "downloading", "verifying", "rebooting", "failed" */
 const char *jcl_ota_state(void);

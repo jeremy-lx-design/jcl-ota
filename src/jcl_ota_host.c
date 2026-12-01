@@ -7,14 +7,12 @@
 #include "jcl_rpc_host.h"
 #include "jcl_sha256.h"
 
-void jcl_fw_image_free(jcl_fw_image_t *img)
-{
+void jcl_fw_image_free(jcl_fw_image_t *img) {
     free(img->data);
     memset(img, 0, sizeof(*img));
 }
 
-bool jcl_fw_image_load(jcl_fw_image_t *img, const char *path, char *err, int cap)
-{
+bool jcl_fw_image_load(jcl_fw_image_t *img, const char *path, char *err, int cap) {
     jcl_fw_image_free(img);
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -35,8 +33,8 @@ bool jcl_fw_image_load(jcl_fw_image_t *img, const char *path, char *err, int cap
 
     /* ESP-IDF app image: 0xE9 header; esp_app_desc_t right after the first
      * segment header (offset 0x20), magic 0xABCD5432, version at +16. */
-    const uint8_t *d = img->data;
-    uint32_t magic = d[0x20] | d[0x21] << 8 | d[0x22] << 16 | (uint32_t)d[0x23] << 24;
+    const uint8_t *d     = img->data;
+    uint32_t       magic = d[0x20] | d[0x21] << 8 | d[0x22] << 16 | (uint32_t)d[0x23] << 24;
     if (d[0] != 0xE9 || magic != 0xABCD5432u) {
         jcl_fw_image_free(img);
         snprintf(err, cap, "%s is not an ESP-IDF app image", path);
@@ -54,7 +52,7 @@ bool jcl_fw_image_load(jcl_fw_image_t *img, const char *path, char *err, int cap
              ib.magic == JCL_OTA_IMAGE_BOARD_MAGIC ? ib.board : JCL_OTA_IMAGE_BOARD_LEGACY);
 
     jcl_sha256_ctx c;
-    uint8_t sum[32];
+    uint8_t        sum[32];
     jcl_sha256_init(&c);
     jcl_sha256_update(&c, img->data, img->size);
     jcl_sha256_final(&c, sum);
@@ -63,8 +61,7 @@ bool jcl_fw_image_load(jcl_fw_image_t *img, const char *path, char *err, int cap
     return true;
 }
 
-size_t jcl_ota_chunk(const jcl_fw_image_t *img, size_t off, size_t len, uint8_t *out)
-{
+size_t jcl_ota_chunk(const jcl_fw_image_t *img, size_t off, size_t len, uint8_t *out) {
     if (!img->data || off >= img->size) return 0;
     if (len > JCL_OTA_HOST_CHUNK_MAX - 4) len = JCL_OTA_HOST_CHUNK_MAX - 4;
     if (off + len > img->size) len = img->size - off;

@@ -18,9 +18,9 @@ typedef struct {
     uint8_t *data;
     size_t   size;
     char     sha256[65];
-    char     version[33];   /* from the image's app descriptor */
+    char     version[33]; /* from the image's app descriptor */
     char     project[33];
-    char     board[28];     /* jcl_ota_image_board_t, JCL_OTA_IMAGE_BOARD_LEGACY if none */
+    char     board[28];   /* jcl_ota_image_board_t, JCL_OTA_IMAGE_BOARD_LEGACY if none */
     char     path[512];
 } jcl_fw_image_t;
 

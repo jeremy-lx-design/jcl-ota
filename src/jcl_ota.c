@@ -31,52 +31,48 @@ const __attribute__((used, section(".rodata_custom_desc"))) jcl_ota_image_board_
 
 static const jcl_ota_transport_t *s_t;
 
-#define OTA_STACK    4096
-#define REQ_TIMEOUT  pdMS_TO_TICKS(5000)
-#define REQ_RETRIES  6
+#define OTA_STACK   4096
+#define REQ_TIMEOUT pdMS_TO_TICKS(5000)
+#define REQ_RETRIES 6
 
 typedef enum { ST_IDLE, ST_DOWNLOADING, ST_VERIFYING, ST_REBOOTING, ST_FAILED } st_t;
 
-static volatile st_t        s_state = ST_IDLE;
-static size_t               s_size;
-static uint8_t              s_sha[32];
+static volatile st_t          s_state = ST_IDLE;
+static size_t                 s_size;
+static uint8_t                s_sha[32];
 
 /* Receive buffer, filled by the MQTT task, consumed by the OTA task. */
-static uint8_t              s_rx[4 + JCL_OTA_CHUNK];
-static size_t               s_rx_len;
-static volatile bool        s_rx_ready;
+static uint8_t                s_rx[4 + JCL_OTA_CHUNK];
+static size_t                 s_rx_len;
+static volatile bool          s_rx_ready;
 
-static TaskHandle_t         s_task;
-static StaticTask_t         s_task_buf;
-static StackType_t          s_stack[OTA_STACK];
-static esp_timer_handle_t   s_confirm_timer;
+static TaskHandle_t           s_task;
+static StaticTask_t           s_task_buf;
+static StackType_t            s_stack[OTA_STACK];
+static esp_timer_handle_t     s_confirm_timer;
 static mbedtls_sha256_context s_ctx;
 
 /* Every state change goes through here, so the status register follows. */
-static void set_state(st_t st)
-{
+static void                   set_state(st_t st) {
     s_state = st;
     jcl_status_put(JCL_ST_OTA_ACTIVE, st == ST_DOWNLOADING || st == ST_VERIFYING || st == ST_REBOOTING);
 }
 
-const char *jcl_ota_state(void)
-{
-    static const char *names[] = { "idle", "downloading", "verifying", "rebooting", "failed" };
+const char *jcl_ota_state(void) {
+    static const char *names[] = {"idle", "downloading", "verifying", "rebooting", "failed"};
     return names[s_state];
 }
 
-static void fail(esp_ota_handle_t h, const char *why)
-{
+static void fail(esp_ota_handle_t h, const char *why) {
     ESP_LOGE(TAG, "update failed: %s", why);
     if (h) esp_ota_abort(h);
     set_state(ST_FAILED);
     s_t->progress(jcl_ota_state(), -1, why);
 }
 
-static void run_update(void)
-{
+static void run_update(void) {
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
-    esp_ota_handle_t h = 0;
+    esp_ota_handle_t       h    = 0;
     if (!part) {
         fail(0, "no OTA partition (flash once over USB with the OTA partition table)");
         return;
@@ -90,11 +86,11 @@ static void run_update(void)
     mbedtls_sha256_init(&s_ctx);
     mbedtls_sha256_starts(&s_ctx, 0);
 
-    size_t off = 0;
-    int last_pct = -1;
+    size_t off      = 0;
+    int    last_pct = -1;
     while (off < s_size) {
         size_t want = s_size - off < JCL_OTA_CHUNK ? s_size - off : JCL_OTA_CHUNK;
-        bool got = false;
+        bool   got  = false;
         for (int attempt = 0; attempt < REQ_RETRIES && !got; attempt++) {
             s_rx_ready = false;
             s_t->request(off, want);
@@ -102,7 +98,7 @@ static void run_update(void)
                 continue;
             }
             uint32_t at = s_rx[0] | s_rx[1] << 8 | s_rx[2] << 16 | (uint32_t)s_rx[3] << 24;
-            size_t n = s_rx_len - 4;
+            size_t   n  = s_rx_len - 4;
             if (at != off || n == 0 || n > want) {
                 continue; /* stale or wrong chunk: ask again */
             }
@@ -141,10 +137,10 @@ static void run_update(void)
         return;
     }
     /* Refuse firmware built for another board (other pins, other peripherals). */
-    jcl_ota_image_board_t ib = { 0 };
+    jcl_ota_image_board_t ib = {0};
     esp_partition_read(part, JCL_OTA_IMAGE_BOARD_OFFSET, &ib, sizeof(ib));
     ib.board[sizeof(ib.board) - 1] = 0;
-    const char *img_board = ib.magic == JCL_OTA_IMAGE_BOARD_MAGIC ? ib.board : JCL_OTA_IMAGE_BOARD_LEGACY;
+    const char *img_board          = ib.magic == JCL_OTA_IMAGE_BOARD_MAGIC ? ib.board : JCL_OTA_IMAGE_BOARD_LEGACY;
     if (strcmp(img_board, jcl_ota_board()) != 0) {
         static char why[96]; /* OTA task only */
         snprintf(why, sizeof(why), "image is for board %s, this is %s", img_board, jcl_ota_board());
@@ -164,8 +160,7 @@ static void run_update(void)
     esp_restart();
 }
 
-static void ota_task(void *arg)
-{
+static void ota_task(void *arg) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         if (s_state == ST_DOWNLOADING) {
@@ -174,18 +169,16 @@ static void ota_task(void *arg)
     }
 }
 
-static void confirm_timeout(void *arg)
-{
+static void confirm_timeout(void *arg) {
     ESP_LOGE(TAG, "new firmware never became healthy: rolling back");
     esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
-void jcl_ota_init(const jcl_ota_transport_t *t)
-{
-    s_t = t;
-    const esp_partition_t *run = esp_ota_get_running_partition();
-    esp_ota_img_states_t st;
-    esp_timer_create_args_t ta = { .callback = confirm_timeout, .name = "ota_confirm" };
+void jcl_ota_init(const jcl_ota_transport_t *t) {
+    s_t                         = t;
+    const esp_partition_t  *run = esp_ota_get_running_partition();
+    esp_ota_img_states_t    st;
+    esp_timer_create_args_t ta = {.callback = confirm_timeout, .name = "ota_confirm"};
     ESP_ERROR_CHECK(esp_timer_create(&ta, &s_confirm_timer));
     if (run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
         ESP_LOGW(TAG, "running new firmware from %s: confirming once MQTT is up (%d s)", run->label, JCL_OTA_CONFIRM_S);
@@ -195,10 +188,9 @@ void jcl_ota_init(const jcl_ota_transport_t *t)
     s_task = xTaskCreateStatic(ota_task, "ota", OTA_STACK, NULL, 3, s_stack, &s_task_buf);
 }
 
-void jcl_ota_on_healthy(void)
-{
+void jcl_ota_on_healthy(void) {
     const esp_partition_t *run = esp_ota_get_running_partition();
-    esp_ota_img_states_t st;
+    esp_ota_img_states_t   st;
     if (run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
         esp_ota_mark_app_valid_cancel_rollback();
         esp_timer_stop(s_confirm_timer);
@@ -207,8 +199,7 @@ void jcl_ota_on_healthy(void)
     }
 }
 
-const char *jcl_ota_start(size_t size, const uint8_t sha256[32])
-{
+const char *jcl_ota_start(size_t size, const uint8_t sha256[32]) {
     if (s_state == ST_DOWNLOADING || s_state == ST_VERIFYING || s_state == ST_REBOOTING) {
         return "update already in progress";
     }
@@ -229,30 +220,25 @@ const char *jcl_ota_start(size_t size, const uint8_t sha256[32])
     return NULL;
 }
 
-void jcl_ota_on_data(const char *data, size_t len, size_t offset, size_t total)
-{
+void jcl_ota_on_data(const char *data, size_t len, size_t offset, size_t total) {
     if (s_state != ST_DOWNLOADING || s_rx_ready || total > sizeof(s_rx) || offset + len > total) {
         return;
     }
     memcpy(s_rx + offset, data, len);
     if (offset + len == total) {
-        s_rx_len = total;
+        s_rx_len   = total;
         s_rx_ready = true;
         xTaskNotifyGive(s_task);
     }
 }
 
-const char *jcl_ota_board(void)
-{
-    return CONFIG_JCL_BOARD_ID;
-}
+const char *jcl_ota_board(void) { return CONFIG_JCL_BOARD_ID; }
 
-static bool m_ota_start(jcl_rpc_ctx_t *ctx, const jr_t *r, int p, jw_t *w)
-{
-    char sha_hex[65];
+static bool m_ota_start(jcl_rpc_ctx_t *ctx, const jr_t *r, int p, jw_t *w) {
+    char    sha_hex[65];
     uint8_t sha[32];
     int32_t size = 0;
-    bool bad = false;
+    bool    bad  = false;
     if (!jcl_rpc_get_int(r, p, "size", 1024, 8 * 1024 * 1024, &size, &bad) ||
         !jr_str(r, jr_find(r, p, "sha256"), sha_hex, sizeof(sha_hex)) || !jcl_rpc_from_hex(sha_hex, sha, 32)) {
         JCL_RPC_FAIL(ctx, JCL_RPC_ERR_PARAM, "size and sha256 required");
@@ -265,10 +251,7 @@ static bool m_ota_start(jcl_rpc_ctx_t *ctx, const jr_t *r, int p, jw_t *w)
 }
 
 static const jcl_rpc_method_t k_methods[] = {
-    { "ota.start", true, m_ota_start },
+    {"ota.start", true, m_ota_start},
 };
 
-void jcl_ota_register_rpc(void)
-{
-    jcl_rpc_register(k_methods, 1);
-}
+void jcl_ota_register_rpc(void) { jcl_rpc_register(k_methods, 1); }
