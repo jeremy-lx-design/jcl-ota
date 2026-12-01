@@ -13,6 +13,7 @@
 #include "mbedtls/sha256.h"
 #include "esp_partition.h"
 #include "jcl_rpc.h"
+#include "jcl_status.h"
 #include "sdkconfig.h"
 #include "jcl_no_heap.h"
 
@@ -51,6 +52,13 @@ static StackType_t          s_stack[OTA_STACK];
 static esp_timer_handle_t   s_confirm_timer;
 static mbedtls_sha256_context s_ctx;
 
+/* Every state change goes through here, so the status register follows. */
+static void set_state(st_t st)
+{
+    s_state = st;
+    jcl_status_put(JCL_ST_OTA_ACTIVE, st == ST_DOWNLOADING || st == ST_VERIFYING || st == ST_REBOOTING);
+}
+
 const char *jcl_ota_state(void)
 {
     static const char *names[] = { "idle", "downloading", "verifying", "rebooting", "failed" };
@@ -61,7 +69,7 @@ static void fail(esp_ota_handle_t h, const char *why)
 {
     ESP_LOGE(TAG, "update failed: %s", why);
     if (h) esp_ota_abort(h);
-    s_state = ST_FAILED;
+    set_state(ST_FAILED);
     s_t->progress(jcl_ota_state(), -1, why);
 }
 
@@ -119,7 +127,7 @@ static void run_update(void)
         }
     }
 
-    s_state = ST_VERIFYING;
+    set_state(ST_VERIFYING);
     uint8_t sha[32];
     mbedtls_sha256_finish(&s_ctx, sha);
     mbedtls_sha256_free(&s_ctx);
@@ -128,7 +136,7 @@ static void run_update(void)
         return;
     }
     if (esp_ota_end(h) != ESP_OK) {
-        s_state = ST_FAILED;
+        set_state(ST_FAILED);
         s_t->progress("failed", -1, "image validation failed");
         return;
     }
@@ -140,16 +148,16 @@ static void run_update(void)
     if (strcmp(img_board, jcl_ota_board()) != 0) {
         static char why[96]; /* OTA task only */
         snprintf(why, sizeof(why), "image is for board %s, this is %s", img_board, jcl_ota_board());
-        s_state = ST_FAILED;
+        set_state(ST_FAILED);
         s_t->progress("failed", -1, why);
         return;
     }
     if (esp_ota_set_boot_partition(part) != ESP_OK) {
-        s_state = ST_FAILED;
+        set_state(ST_FAILED);
         s_t->progress("failed", -1, "can't select the new image");
         return;
     }
-    s_state = ST_REBOOTING;
+    set_state(ST_REBOOTING);
     s_t->progress(jcl_ota_state(), 100, part->label);
     ESP_LOGI(TAG, "update complete, rebooting into %s", part->label);
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -182,6 +190,7 @@ void jcl_ota_init(const jcl_ota_transport_t *t)
     if (run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
         ESP_LOGW(TAG, "running new firmware from %s: confirming once MQTT is up (%d s)", run->label, JCL_OTA_CONFIRM_S);
         esp_timer_start_once(s_confirm_timer, (uint64_t)JCL_OTA_CONFIRM_S * 1000000);
+        jcl_status_set(JCL_ST_OTA_UNCONF);
     }
     s_task = xTaskCreateStatic(ota_task, "ota", OTA_STACK, NULL, 3, s_stack, &s_task_buf);
 }
@@ -193,6 +202,7 @@ void jcl_ota_on_healthy(void)
     if (run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
         esp_ota_mark_app_valid_cancel_rollback();
         esp_timer_stop(s_confirm_timer);
+        jcl_status_clear(JCL_ST_OTA_UNCONF);
         ESP_LOGI(TAG, "new firmware confirmed");
     }
 }
@@ -214,7 +224,7 @@ const char *jcl_ota_start(size_t size, const uint8_t sha256[32])
     }
     s_size = size;
     memcpy(s_sha, sha256, 32);
-    s_state = ST_DOWNLOADING;
+    set_state(ST_DOWNLOADING);
     xTaskNotifyGive(s_task);
     return NULL;
 }
