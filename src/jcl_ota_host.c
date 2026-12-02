@@ -30,6 +30,11 @@ bool jcl_fw_image_load(jcl_fw_image_t *img, const char *path, char *err, int cap
     img->data = malloc((size_t)n);
     img->size = fread(img->data, 1, (size_t)n, f);
     fclose(f);
+    if (img->size != (size_t)n) { /* the header checks below read up to 0x140 */
+        jcl_fw_image_free(img);
+        snprintf(err, cap, "can't read %s", path);
+        return false;
+    }
 
     /* ESP-IDF app image: 0xE9 header; esp_app_desc_t right after the first
      * segment header (offset 0x20), magic 0xABCD5432, version at +16. */
