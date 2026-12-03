@@ -5,6 +5,10 @@ if(ESP_PLATFORM)
     idf_component_register(SRCS "src/jcl_ota.c"
                            INCLUDE_DIRS "include"
                            REQUIRES jcl-devrpc jcl-esp-base app_update esp_partition mbedtls esp_timer esp_system)
+    # The board tag sits in .rodata_custom_desc, which IDF's linker script doesn't
+    # KEEP: without a reference it's garbage-collected and every image reads as
+    # the legacy board.
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-u g_jcl_image_board")
     return()
 endif()
 

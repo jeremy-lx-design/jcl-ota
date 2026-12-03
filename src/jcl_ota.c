@@ -14,24 +14,31 @@
 #include "esp_partition.h"
 #include "jcl_rpc.h"
 #include "jcl_status.h"
-#include "sdkconfig.h"
 #include "jcl_no_heap.h"
+
+#if defined(__has_include)
+#if __has_include("jcl_config.h") /* the project's overrides */
+#include "jcl_config.h"
+#endif
+#endif
 
 static const char *TAG = "ota";
 
-#ifndef CONFIG_JCL_BOARD_ID
-#define CONFIG_JCL_BOARD_ID JCL_OTA_IMAGE_BOARD_LEGACY
+#ifndef JCL_BOARD_ID /* set by jcl-esp-boards' jcl_board.cmake */
+#define JCL_BOARD_ID JCL_OTA_IMAGE_BOARD_LEGACY
 #endif
 
 /* Embedded right after esp_app_desc_t: lets OTA refuse images for another board. */
 const __attribute__((used, section(".rodata_custom_desc"))) jcl_ota_image_board_t g_jcl_image_board = {
     .magic = JCL_OTA_IMAGE_BOARD_MAGIC,
-    .board = CONFIG_JCL_BOARD_ID,
+    .board = JCL_BOARD_ID,
 };
 
 static const jcl_ota_transport_t *s_t;
 
-#define OTA_STACK   4096
+#ifndef JCL_OTA_STACK
+#define JCL_OTA_STACK 4096 /* bytes */
+#endif
 #define REQ_TIMEOUT pdMS_TO_TICKS(5000)
 #define REQ_RETRIES 6
 
@@ -48,7 +55,7 @@ static volatile bool          s_rx_ready;
 
 static TaskHandle_t           s_task;
 static StaticTask_t           s_task_buf;
-static StackType_t            s_stack[OTA_STACK];
+static StackType_t            s_stack[JCL_OTA_STACK];
 static esp_timer_handle_t     s_confirm_timer;
 static mbedtls_sha256_context s_ctx;
 
@@ -185,7 +192,7 @@ void jcl_ota_init(const jcl_ota_transport_t *t) {
         esp_timer_start_once(s_confirm_timer, (uint64_t)JCL_OTA_CONFIRM_S * 1000000);
         jcl_status_set(JCL_ST_OTA_UNCONF);
     }
-    s_task = xTaskCreateStatic(ota_task, "ota", OTA_STACK, NULL, 3, s_stack, &s_task_buf);
+    s_task = xTaskCreateStatic(ota_task, "ota", JCL_OTA_STACK, NULL, 3, s_stack, &s_task_buf);
 }
 
 void jcl_ota_on_healthy(void) {
@@ -232,7 +239,7 @@ void jcl_ota_on_data(const char *data, size_t len, size_t offset, size_t total) 
     }
 }
 
-const char *jcl_ota_board(void) { return CONFIG_JCL_BOARD_ID; }
+const char *jcl_ota_board(void) { return JCL_BOARD_ID; }
 
 static bool m_ota_start(jcl_rpc_ctx_t *ctx, const jr_t *r, int p, jw_t *w) {
     char    sha_hex[65];

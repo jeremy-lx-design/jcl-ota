@@ -49,7 +49,7 @@ void        jcl_ota_on_healthy(void);
 /* "idle", "downloading", "verifying", "rebooting", "failed" */
 const char *jcl_ota_state(void);
 
-/* Board this image was built for (CONFIG_JCL_BOARD_ID). */
+/* Board this image was built for (JCL_BOARD_ID, from jcl-esp-boards). */
 const char *jcl_ota_board(void);
 
 #ifdef __cplusplus
